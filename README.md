@@ -10,7 +10,7 @@
 
 1. 在 Steam 库右键《Melvor Idle 2》，选择 **管理 → 浏览本地文件**。找到放着 `Melvor2.exe` 的目录。
 2. 从 [Nexus Mods](https://www.nexusmods.com/melvoridle2/mods/2?tab=files) 的 Main Files 下载 **Melvor Mod Loader**，解压到上面的目录。确认 `override.cfg` 和 `Melvor2.exe` 在同一层。
-3. 从 [Releases](https://github.com/Twispra/MelvorSpeed/releases/latest) 的 Assets 下载 **`MelvorSpeed-1.2.0.zip`**，也解压到游戏根目录，合并 `mods` 文件夹。GitHub 自动生成的 Source code 压缩包只含源码。
+3. 从 [Releases](https://github.com/Twispra/MelvorSpeed/releases/latest) 的 Assets 下载 **`MelvorSpeed-1.2.1.zip`**，也解压到游戏根目录，合并 `mods` 文件夹。GitHub 自动生成的 Source code 压缩包只含源码。
 4. 从 Steam 启动游戏，进入角色，等离线结算完成，按 **F10** 打开面板。也可以按 **F1** 打开 Mods 菜单。
 
 安装后的关键文件应为
@@ -28,7 +28,9 @@ Melvor Idle 2/
 
 ## 分别设置四种倍率
 
-按 **F10** 打开面板，先点要调整的项目，再点击预设倍率、拖动滑块或点加减按钮。切换项目不会改变倍率。再按 F10 收起面板后，设置仍然生效。
+按 **F10** 打开面板，先点要调整的项目，再点击预设倍率、拖动滑块或点加减按钮。切换项目不会改变倍率。
+
+面板顶部显示当前倍率和限速提示。再按 **F10** 收起面板，倍速继续生效，屏幕底部的每小时收益栏不会再被遮挡。面板关闭时也能按 **F9** 恢复 1×。
 
 | 项目 | 适用场景 | 默认跟随规则 | 示例 |
 | --- | --- | --- | --- |
@@ -74,7 +76,7 @@ Melvor Idle 2/
 
 ## 升级、卸载与排查
 
-退出游戏后将新版压缩包解压到游戏根目录，覆盖旧版同名文件即可。保留 `settings` 文件夹，1.2.0 会沿用旧版的倍率和开关，新分出的倍率默认跟随。若 F9 或 F10 冲突，可在 **F1 → Mods** 中重新绑定。
+退出游戏后将新版压缩包解压到游戏根目录，覆盖旧版同名文件即可。保留 `settings` 文件夹，新版会沿用已有的倍率和开关，未单独设置的倍率默认跟随。若 F9 或 F10 冲突，可在 **F1 → Mods** 中重新绑定。
 
 仅停用本模组时，将 `MelvorSpeed.dll` 改名为 `MelvorSpeed.dll.off` 即可。彻底卸载可移走整个 `mods/MelvorSpeed` 文件夹。若游戏更新后无法启动，把根目录的 `override.cfg` 改名为 `override.cfg.off` 可临时停用加载器和所有依赖它的模组。
 
@@ -88,9 +90,11 @@ Melvor Idle 2/
 
 ## English
 
-Unofficial **Melvor Idle 2** speed mod for Windows on Steam, with a Simplified Chinese panel. Back up your save and close the game. Extract [Melvor Mod Loader](https://www.nexusmods.com/melvoridle2/mods/2?tab=files) and then [MelvorSpeed-1.2.0.zip](https://github.com/Twispra/MelvorSpeed/releases/latest) from the release assets beside `Melvor2.exe`. Check for `mods/MelvorSpeed/MelvorSpeed.dll`.
+Unofficial **Melvor Idle 2** speed mod for Windows on Steam, with a Simplified Chinese panel. Back up your save and close the game. Extract [Melvor Mod Loader](https://www.nexusmods.com/melvoridle2/mods/2?tab=files) and then [MelvorSpeed-1.2.1.zip](https://github.com/Twispra/MelvorSpeed/releases/latest) from the release assets beside `Melvor2.exe`. Check for `mods/MelvorSpeed/MelvorSpeed.dll`.
 
 Open a character, wait for offline progress to finish and press **F10**. Select a tab, then click a preset, drag the slider or use +/− to set a whole number from 1× to 100×. Switching tabs alone leaves speeds unchanged.
+
+The panel header shows the current speed and any performance limit. Press **F10** again to close the panel. Your speed stays active, the hourly income bar stays clear and **F9** still works.
 
 | Tab | Activity | Default | Example |
 | --- | --- | --- | --- |

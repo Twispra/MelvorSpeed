@@ -244,7 +244,12 @@ public partial class Test : Node
         GD.Print("Buttons: ", string.Join(",", Nodes(Tree.Root).OfType<Button>().Select(b => b.Text)));
         var five = Nodes(Tree.Root).OfType<Button>().Single(b => b.Text == "5×");
         Require(five.IsVisibleInTree() && !five.Disabled, "5× choice displayed and enabled");
-        var panel = Nodes(Tree.Root).OfType<PanelContainer>().First(p => p.IsVisibleInTree());
+        var layer = Nodes(Tree.Root).OfType<CanvasLayer>().Single(l => l.Name == "MelvorSpeed");
+        var panel = Nodes(layer).OfType<PanelContainer>().First(p => p.IsVisibleInTree());
+        var close = Nodes(panel).OfType<Button>().Single(b => b.Text.StartsWith("关闭"));
+        bool NoOverlay() => !Nodes(layer).OfType<Control>().Any(c => c.IsVisibleInTree());
+        bool HasStatus(params string[] parts) => Nodes(panel).OfType<Label>()
+            .Any(label => label.IsVisibleInTree() && parts.All(s => label.Text.Contains(s)));
         var panelRect = panel.GetGlobalRect();
         GD.Print("Dialog extent=", panelRect, ", viewport=", Tree.Root.GetVisibleRect());
         var controls = Nodes(panel).OfType<Control>().Where(c => c.IsVisibleInTree() && c is Button or Label or HSlider).ToArray();
@@ -258,6 +263,7 @@ public partial class Test : Node
         await Frames(60);
         GD.Print("5x ticks=", Ticks.Count - a, " game timer firings=", Ticks.Fires - f);
         Require(Ticks.Count - a == 300 && Ticks.Fires - f == 5, "5× speed on 60 physics frames");
+        Require(HasStatus("当前在线", "5×"), "open panel displays the live online rate");
         Tree.Paused = true;
         a = Ticks.Count;
         await Frames(12);
@@ -313,15 +319,17 @@ public partial class Test : Node
         await Frames(5);
         Ticks.DelayMs = 0;
         Require(Ticks.Count - baseline == 10, "5ms overload protection limits extra work");
-        win.Press();
+        Require(HasStatus("100×", "已限速"), "overload warning appears in the open panel");
+        TapHotkey(Key.F10);
         await Frames(3);
-        var badge = Nodes(Tree.Root).OfType<Label>().Single(b => b.IsVisibleInTree() && b.Text.Contains("已限速"));
-        Require(badge.IsVisibleInTree() && Tree.Root.GetVisibleRect().Encloses(badge.GetGlobalRect()), "speed badge visible after closing window");
+        Require(NoOverlay(), "F10 hides all controls even when speed is limited");
         TapHotkey(Key.F9);
+        a = Ticks.Count;
         await Frames(2);
-        Require(!badge.IsVisibleInTree(), "reset removes badge");
+        Require(Ticks.Count - a == 2 && NoOverlay(), "F9 resets speed without showing an overlay");
         win.Press();
         await Frames(3);
+        Require(HasStatus("当前在线", "1×"), "reopening after F9 shows the reset rate");
         Press("5×");
         await Frames(3);
         var old = Ticks;
@@ -359,19 +367,30 @@ public partial class Test : Node
         Require(Named("OfflineToggle").ButtonPressed && !Named("CombatToggle").ButtonPressed
             && !Named("UncapToggle").ButtonPressed, "new profiles enable capped offline speed but not combat");
         Press("5×");
+        await Frames(3);
+        Click(close);
+        await Frames(3);
+        Require(NoOverlay(), "close button leaves the game unobstructed at 5×");
         SetCombat(true);
         a = Ticks.Count;
         await Frames(12);
         Require(Ticks.Count - a == 12, "combat defaults to original speed");
+        Require(NoOverlay(), "entering combat leaves the panel hidden");
+        await OpenPanel();
+        Require(HasStatus("当前战斗", "1×"), "panel shows actual combat speed while combat acceleration is off");
         await CheckOffline(1, "combat defaults to original offline duration");
         await OpenPanel();
         Click(Named("CombatToggle"));
         a = Ticks.Count;
         await Frames(12);
         Require(Ticks.Count - a == 60, "combat toggle enables accelerated ticks");
+        Require(HasStatus("当前战斗", "5×"), "panel displays enabled combat speed");
         await CheckOffline(5, "combat toggle also applies to offline duration");
         SetCombat(false);
+        await Frames(3);
+        Require(NoOverlay(), "leaving combat does not display a persistent speed badge");
         await OpenPanel();
+        Require(HasStatus("当前在线", "5×"), "panel shows the online rate after combat");
         Click(Named("OfflineToggle"));
         await CheckOffline(1, "offline disabled leaves the counter untouched");
 

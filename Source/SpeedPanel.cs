@@ -15,14 +15,12 @@ internal sealed class SpeedPanel
     private readonly Label _value = Caption("", 27, Gold);
     private readonly Label _mode = Caption("", 14, Muted);
     private readonly Label _status = Caption("", 14, Teal);
-    private readonly Label _badge = Caption("", 14, Gold);
     private readonly Button _close, _reset, _offline, _combat, _uncap, _follow;
     private readonly Label _note = Caption("", 14, Muted);
     private readonly HSlider _slider;
-    private readonly Control _badgeHost;
     private SpeedSettings _settings = new();
     private Rate _editing;
-    private bool _saved = true, _showBadge;
+    private bool _saved = true;
 
     private static string NameOf(Rate rate) => rate switch
     {
@@ -147,34 +145,12 @@ internal sealed class SpeedPanel
         _reset.Name = "ResetAll";
         column.AddChild(_reset);
 
-        // Non-interactive indicator leaves the game's own controls usable.
-        var bottom = new MarginContainer { Theme = theme, MouseFilter = Control.MouseFilterEnum.Ignore };
-        bottom.AddThemeConstantOverride("margin_bottom", 10);
-        _layer.AddChild(bottom);
-        bottom.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
-        var badge = new PanelContainer
-        {
-            MouseFilter = Control.MouseFilterEnum.Ignore, SizeFlagsVertical = Control.SizeFlags.ShrinkEnd,
-            SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter, Visible = false
-        };
-        badge.AddThemeStyleboxOverride("panel", Box(new Color("121b24ed"), 8, 12, 5, new Color("82693c")));
-        bottom.AddChild(badge);
-        badge.AddChild(_badge);
-        _badgeHost = badge;
         tree.Root.AddChild(_layer);
     }
 
-    public void Toggle()
-    {
-        _shade.Visible = !_shade.Visible;
-        _badgeHost.Visible = !_shade.Visible && _showBadge;
-    }
+    public void Toggle() => _shade.Visible = !_shade.Visible;
 
-    public void Hide()
-    {
-        _shade.Visible = false;
-        _badgeHost.Visible = _showBadge;
-    }
+    private void Hide() => _shade.Visible = false;
 
     public void CharacterChanged()
     {
@@ -194,11 +170,6 @@ internal sealed class SpeedPanel
         _status.AddThemeColorOverride("font_color", limited ? Gold : Teal);
         _close.Text = toggleKey == "" ? "关闭" : $"关闭  {toggleKey}";
         _reset.Text = resetKey == "" ? "全部恢复 1×" : $"全部恢复 1×    {resetKey}";
-        _showBadge = live > 1 || (fighting && settings.Speed > 1);
-        _badge.Text = (limited ? $"{activity}目标 {live}×  ·  已限速" : $"{activity} {live}×")
-            + (fighting && settings.Speed != live ? $"  ·  战后 {settings.Speed}×" : "")
-            + (resetKey == "" ? "" : $"    {resetKey} 恢复");
-        _badgeHost.Visible = !_shade.Visible && _showBadge;
         DrawEditor();
     }
 

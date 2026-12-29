@@ -61,12 +61,7 @@ public sealed class SpeedMod : IMod
 
             bool changed = _session.Bind(Current());
             bool fighting = _session.Fighting;
-            if (changed)
-            {
-                if (_session.Settings.Speed > 1 || _session.Settings.Effective(Rate.Combat) > 1)
-                    EnsurePanel();
-                _panel?.CharacterChanged();
-            }
+            if (changed) _panel?.CharacterChanged();
             if (changed || fighting != _fighting)
             {
                 _fighting = fighting;
@@ -89,14 +84,13 @@ public sealed class SpeedMod : IMod
         catch (Exception e) { Stop(e); }
     }
 
-    private SpeedPanel EnsurePanel() => _panel ??= new SpeedPanel(_ctx.Tree, Select);
-
     private void Toggle()
     {
         if (_stopped || !_session.Active || _ctx.Tree.Paused) return;
         try
         {
-            EnsurePanel().Toggle();
+            _panel ??= new SpeedPanel(_ctx.Tree, Select);
+            _panel.Toggle();
             Refresh();
         }
         catch (Exception e) { Stop(e); }
