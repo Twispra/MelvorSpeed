@@ -1,0 +1,12 @@
+**/bin/
+**/obj/
+**/.godot/
+settings/
+*.dll
+*.pdb
+*.zip
+*.log
+*.tmp
+*.deps.json
+.vs/
+.idea/

@@ -1,0 +1,14 @@
+config_version=5
+[application]
+config/name="SpeedTestIsolated"
+run/main_scene="res://Test.tscn"
+config/features=PackedStringArray("4.8", "C#", "GL Compatibility")
+[display]
+window/size/viewport_width=1100
+window/size/viewport_height=680
+[debug]
+file_logging/enable_file_logging=false
+[dotnet]
+project/assembly_name="Harness"
+[rendering]
+renderer/rendering_method="gl_compatibility"

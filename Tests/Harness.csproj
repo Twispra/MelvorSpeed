@@ -1,0 +1,13 @@
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <Nullable>enable</Nullable>
+    <RootDir Condition="'$(RootDir)' == ''">$(MSBuildThisFileDirectory)..\..\..</RootDir>
+    <GameDir>$(RootDir)\data_GamesByMalcs.Melvor2_windows_x86_64</GameDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="MelvorModLoader"><HintPath>$(RootDir)\data_MelvorModLoader_windows_x86_64\MelvorModLoader.dll</HintPath></Reference>
+    <Reference Include="$(GameDir)\GamesByMalcs.Melvor2.dll;$(GameDir)\Serilog.dll;$(GameDir)\SmartFormat*.dll;$(GameDir)\Nakama.dll;$(GameDir)\ZString.dll;$(GameDir)\FuzzySharp.dll;$(GameDir)\Satori.dll" />
+  </ItemGroup>
+</Project>
