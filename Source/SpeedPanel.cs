@@ -11,18 +11,31 @@ internal sealed class SpeedPanel
     private readonly CanvasLayer _layer = new() { Name = "MelvorSpeed", Layer = 115 };
     private readonly ColorRect _shade = new() { Color = new Color(0, 0, 0, .43f), Visible = false };
     private readonly Dictionary<int, Button> _choices = new();
-    private readonly Label _value = Caption("", 32, Gold);
-    private readonly Label _status = Caption("", 15, Teal);
+    private readonly Dictionary<Rate, Button> _tabs = new();
+    private readonly Label _value = Caption("", 27, Gold);
+    private readonly Label _mode = Caption("", 14, Muted);
+    private readonly Label _status = Caption("", 14, Teal);
     private readonly Label _badge = Caption("", 14, Gold);
-    private readonly Button _close, _reset, _offline, _combat, _uncap;
+    private readonly Button _close, _reset, _offline, _combat, _uncap, _follow;
     private readonly Label _note = Caption("", 14, Muted);
     private readonly HSlider _slider;
     private readonly Control _badgeHost;
     private SpeedSettings _settings = new();
+    private Rate _editing;
+    private bool _saved = true, _showBadge;
+
+    private static string NameOf(Rate rate) => rate switch
+    {
+        Rate.Online => "在线",
+        Rate.Offline => "离线",
+        Rate.Combat => "在线战斗",
+        Rate.OfflineCombat => "离线战斗",
+        _ => throw new ArgumentOutOfRangeException(nameof(rate))
+    };
 
     public SpeedPanel(SceneTree tree, Action<SpeedSettings> change)
     {
-        void Select(int n) => change(_settings with { Speed = n });
+        void Select(int n) => change(_settings.WithRate(_editing, n));
         var theme = new Theme
         {
             DefaultFont = new SystemFont { FontNames = ["Microsoft YaHei UI", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI"] },
@@ -40,7 +53,7 @@ internal sealed class SpeedPanel
         center.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         var panel = new PanelContainer
         {
-            CustomMinimumSize = new Vector2(454, 0), MouseFilter = Control.MouseFilterEnum.Stop
+            CustomMinimumSize = new Vector2(480, 0), MouseFilter = Control.MouseFilterEnum.Stop
         };
         var frame = Box(Ink, 14, 22, 18, new Color("51606a"));
         frame.ShadowColor = new Color(0, 0, 0, .38f);
@@ -61,14 +74,31 @@ internal sealed class SpeedPanel
         };
         heading.AddChild(mark);
         heading.AddChild(Stretch(Caption("游戏倍速", 21, Text)));
+        heading.AddChild(_status);
         _close = MakeButton("", Hide, 31, 14);
         heading.AddChild(_close);
 
+        var tabs = Row(column);
+        foreach (Rate rate in Enum.GetValues<Rate>())
+        {
+            var tab = MakeButton("", () =>
+            {
+                _editing = rate;
+                DrawEditor();
+            }, 54, 15);
+            tab.Name = $"{rate}Tab";
+            tab.ToggleMode = true;
+            _tabs.Add(rate, tab);
+            tabs.AddChild(Stretch(tab));
+        }
+
         var line = Row(column);
-        _value.CustomMinimumSize = new Vector2(110, 46);
+        _value.CustomMinimumSize = new Vector2(86, 38);
         line.AddChild(_value);
-        _status.HorizontalAlignment = HorizontalAlignment.Right;
-        line.AddChild(Stretch(_status));
+        line.AddChild(Stretch(_mode));
+        _follow = MakeButton("恢复跟随", () => change(_settings.WithRate(_editing, null)), 30, 14);
+        _follow.Name = "FollowButton";
+        line.AddChild(_follow);
 
         var presets = new GridContainer { Columns = 4 };
         presets.AddThemeConstantOverride("h_separation", 8);
@@ -83,7 +113,7 @@ internal sealed class SpeedPanel
         }
 
         var fine = Row(column);
-        fine.AddChild(MakeButton("−", () => Select(_settings.Speed - 1), 34, 19));
+        fine.AddChild(MakeButton("−", () => Select(_settings.Value(_editing) - 1), 34, 19));
         _slider = new HSlider
         {
             MinValue = 1, MaxValue = SpeedSession.Max, Step = 1, Value = 1, Scrollable = false,
@@ -95,7 +125,7 @@ internal sealed class SpeedPanel
         _slider.AddThemeStyleboxOverride("grabber_area_highlight", Box(Gold, 3, 0, 3));
         _slider.ValueChanged += value => Select((int)value);
         fine.AddChild(Stretch(_slider));
-        fine.AddChild(MakeButton("+", () => Select(_settings.Speed + 1), 34, 19));
+        fine.AddChild(MakeButton("+", () => Select(_settings.Value(_editing) + 1), 34, 19));
 
         column.AddChild(new ColorRect { Color = new Color("30414d"), CustomMinimumSize = new Vector2(0, 1) });
         Button Option(string id, string title, Action toggle)
@@ -109,11 +139,12 @@ internal sealed class SpeedPanel
             row.AddChild(b);
             return b;
         }
-        _offline = Option("OfflineToggle", "离线使用相同倍速", () => change(_settings with { Offline = !_settings.Offline }));
+        _offline = Option("OfflineToggle", "离线加速", () => change(_settings with { Offline = !_settings.Offline }));
+        _combat = Option("CombatToggle", "战斗加速", () => change(_settings with { Combat = !_settings.Combat }));
         _uncap = Option("UncapToggle", "取消离线时长上限", () => change(_settings with { Uncapped = !_settings.Uncapped }));
-        _combat = Option("CombatToggle", "战斗加速（含离线）", () => change(_settings with { Combat = !_settings.Combat }));
         column.AddChild(_note);
-        _reset = MakeButton("", () => Select(1), 38, 15);
+        _reset = MakeButton("", () => change(_settings.ResetRates()), 38, 15);
+        _reset.Name = "ResetAll";
         column.AddChild(_reset);
 
         // Non-interactive indicator leaves the game's own controls usable.
@@ -136,43 +167,76 @@ internal sealed class SpeedPanel
     public void Toggle()
     {
         _shade.Visible = !_shade.Visible;
-        _badgeHost.Visible = !_shade.Visible && _settings.Speed > 1;
+        _badgeHost.Visible = !_shade.Visible && _showBadge;
     }
 
     public void Hide()
     {
         _shade.Visible = false;
-        _badgeHost.Visible = _settings.Speed > 1;
+        _badgeHost.Visible = _showBadge;
+    }
+
+    public void CharacterChanged()
+    {
+        _editing = Rate.Online;
+        Hide();
     }
 
     public void Remove() => _layer.QueueFree();
 
-    public void Update(SpeedSettings settings, bool limited, bool blocked, bool saved, string toggleKey, string resetKey)
+    public void Update(SpeedSettings settings, bool limited, bool fighting, bool saved, string toggleKey, string resetKey)
     {
         _settings = settings;
-        int speed = settings.Speed;
-        static void ShowOption(Button b, bool on, string label)
-        {
-            b.SetPressedNoSignal(on);
-            b.Text = on ? label : "关";
-        }
-        ShowOption(_offline, settings.Offline, $"开  {speed}×");
-        ShowOption(_combat, settings.Combat, $"开  {speed}×");
-        ShowOption(_uncap, settings.Uncapped, "开");
-        _note.Text = (!saved ? "设置未保存，仅本次有效。" : settings.Uncapped
-            ? "离线越久，结算耗时越长，可在结算时停止追加。" : "离线时长乘以倍率后，仍受角色的上限限制。")
-            + "\n" + (settings.Combat ? "敌人攻击和食物消耗也会加速，请留意血量。" : "战斗时全局按 1× 运行，结束后恢复所选倍率。");
-        _value.Text = $"{speed}×";
-        _status.Text = speed == 1 ? "正常速度" : blocked ? "战斗中 · 实际 1×" :
-            limited ? "负载较高，实际速度已降低" : "加速中";
+        _saved = saved;
+        int live = settings.Effective(fighting ? Rate.Combat : Rate.Online);
+        string activity = fighting ? "战斗" : "在线";
+        _status.Text = limited ? $"{activity}目标 {live}× · 已限速" : $"当前{activity}  {live}×";
         _status.AddThemeColorOverride("font_color", limited ? Gold : Teal);
+        _close.Text = toggleKey == "" ? "关闭" : $"关闭  {toggleKey}";
+        _reset.Text = resetKey == "" ? "全部恢复 1×" : $"全部恢复 1×    {resetKey}";
+        _showBadge = live > 1 || (fighting && settings.Speed > 1);
+        _badge.Text = (limited ? $"{activity}目标 {live}×  ·  已限速" : $"{activity} {live}×")
+            + (fighting && settings.Speed != live ? $"  ·  战后 {settings.Speed}×" : "")
+            + (resetKey == "" ? "" : $"    {resetKey} 恢复");
+        _badgeHost.Visible = !_shade.Visible && _showBadge;
+        DrawEditor();
+    }
+
+    private void DrawEditor()
+    {
+        foreach (var (rate, tab) in _tabs)
+        {
+            string speedText = _settings.Enabled(rate) ? $"{_settings.Value(rate)}×" : "已关闭";
+            tab.Text = $"{NameOf(rate)}\n{speedText}";
+            tab.SetPressedNoSignal(_editing == rate);
+        }
+        int speed = _settings.Value(_editing);
+        Rate? parent = _settings.Follows(_editing);
+        _value.Text = $"{speed}×";
+        _mode.Text = _editing == Rate.Online ? "在线非战斗倍率" :
+            parent.HasValue ? $"跟随{NameOf(parent.Value)}，调整后独立" : "独立倍率";
+        _follow.Visible = _editing != Rate.Online && !parent.HasValue;
         _slider.SetValueNoSignal(speed);
         foreach (var (n, button) in _choices) button.SetPressedNoSignal(speed == n);
-        _close.Text = toggleKey == "" ? "关闭" : $"关闭  {toggleKey}";
-        _reset.Text = resetKey == "" ? "恢复 1×" : $"恢复 1×    {resetKey}";
-        _badge.Text = (blocked ? $"战斗 1×  ·  战后 {speed}×" : limited ? $"目标 {speed}×  ·  已限速" : $"加速  {speed}×")
-            + (resetKey == "" ? "" : $"    {resetKey} 恢复");
-        _badgeHost.Visible = !_shade.Visible && speed > 1;
+
+        static void ShowOption(Button b, bool on)
+        {
+            b.SetPressedNoSignal(on);
+            b.Text = on ? "开" : "关";
+        }
+        ShowOption(_offline, _settings.Offline);
+        ShowOption(_combat, _settings.Combat);
+        ShowOption(_uncap, _settings.Uncapped);
+        _note.Text = (!_saved ? "设置未保存，仅本次有效。" : _settings.Uncapped
+            ? "离线越久，结算耗时越长，可在结算时停止追加。" : "离线时长乘以倍率后，仍受角色的上限限制。")
+            + "\n" + (_settings.Enabled(_editing)
+                ? (_settings.Combat ? "战斗加速会加快敌人攻击和食物消耗。" : "战斗加速已关闭，战斗期间保持 1×。")
+                : _editing switch
+                {
+                    Rate.Offline => "此项暂不生效，请开启「离线加速」。",
+                    Rate.Combat => "此项暂不生效，请开启「战斗加速」。",
+                    _ => "离线战斗需同时开启「离线加速」和「战斗加速」。"
+                });
     }
 
     private static StyleBoxFlat Box(Color bg, int radius, int x, int y, Color? border = null)

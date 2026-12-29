@@ -81,7 +81,7 @@ internal sealed class OfflineSpeed(ModContext ctx, SettingsStore store, SpeedSes
             _counter = counter;
             _original = original;
             var settings = ReferenceEquals(game, session.Character) ? session.Settings : store.Read(store.ReadId());
-            int factor = settings.Offline && (settings.Combat || !SpeedSession.InCombat(game)) ? settings.Speed : 1;
+            int factor = settings.Effective(SpeedSession.InCombat(game) ? Rate.OfflineCombat : Rate.Offline);
             double raw = settings.Uncapped ? UncappedDuration(game, counter, original) : original;
             double target = raw * factor;
             if (!double.IsFinite(target) || target > MaxTime || target < original)

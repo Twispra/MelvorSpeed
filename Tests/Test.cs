@@ -13,6 +13,7 @@ using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using System.Text.Json;
 using System.Threading.Tasks;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,12 +23,19 @@ using Timer = Godot.Timer;
 public class TicksProxy : DispatchProxy
 {
     public int Count, Fires, DelayMs;
+    public Action? NextTick;
     public TickTimer Clock = new(true, true);
     public TicksProxy() { Clock.Fired += (_, __) => ++Fires; }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method?.Name == "Tick") { Count++; if (DelayMs > 0) System.Threading.Thread.Sleep(DelayMs); Clock.Tick(); return null; }
-        throw new InvalidOperationException(method?.Name);
+        if (method?.Name != "Tick") throw new InvalidOperationException(method?.Name);
+        Count++;
+        var callback = NextTick;
+        NextTick = null;
+        callback?.Invoke();
+        if (DelayMs > 0) System.Threading.Thread.Sleep(DelayMs);
+        Clock.Tick();
+        return null;
     }
 }
 
@@ -51,7 +59,7 @@ public partial class Test : Node
     TicksProxy Ticks = null!;
     SceneTree Tree = null!;
     string BaseDir = "";
-    readonly Guid FirstSlot = Guid.NewGuid(), SecondSlot = Guid.NewGuid();
+    readonly Guid FirstSlot = Guid.NewGuid(), SecondSlot = Guid.NewGuid(), LegacySlot = Guid.NewGuid();
     string? SettingsDir;
     static void Require(bool ok, string note) { if (!ok) throw new Exception("Check failed: " + note); GD.Print("PASS " + note); }
     static IEnumerable<Node> Nodes(Node n)
@@ -174,14 +182,46 @@ public partial class Test : Node
         {
             SetSlot(Guid.Empty);
             if (Driver != null) Set(Driver, "<Game>k__BackingField", null);
-            // Only the two synthetic profiles in this test project's mod sandbox.
+            // Only the synthetic profiles in this test project's mod sandbox.
             if (SettingsDir != null)
-                foreach (var id in new[] { FirstSlot, SecondSlot })
+                foreach (var id in new[] { FirstSlot, SecondSlot, LegacySlot })
                     File.Delete(Path.Combine(SettingsDir, $"{id:N}.json"));
             Tree.Paused = false;
             Tree.Quit(exit);
         }
     }
+    Button Named(string name) => Nodes(Tree.Root).OfType<Button>().Single(b => b.Name == name);
+
+    void Click(Control control)
+    {
+        var center = control.GetGlobalRect().GetCenter();
+        using var move = new InputEventMouseMotion { Position = center, GlobalPosition = center };
+        Tree.Root.PushInput(move, true);
+        foreach (bool down in new[] { true, false })
+        {
+            using var mouse = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Position = center, GlobalPosition = center, Pressed = down };
+            Tree.Root.PushInput(mouse, true);
+        }
+    }
+
+    void TapHotkey(Key key)
+    {
+        foreach (bool down in new[] { true, false })
+        {
+            using var ev = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down };
+            Input.ParseInputEvent(ev);
+            Input.FlushBufferedEvents();
+            Static(typeof(Hotkeys), "OnFrame", Tree);
+        }
+    }
+
+    async Task CheckOffline(double expectedHours, string description, double elapsedHours = 1)
+    {
+        var counter = BeginOffline(elapsedHours);
+        Require(counter.GetProgress() == (0, expectedHours * Hour), description);
+        await EndOffline();
+    }
+
     async Task CheckMod()
     {
         var path = System.Environment.GetEnvironmentVariable("TEST_MOD_PATH") ?? Path.GetFullPath(Path.Combine(BaseDir, "..", "MelvorSpeed.dll"));
@@ -212,17 +252,6 @@ public partial class Test : Node
         Require(Tree.Root.GetVisibleRect().Encloses(panelRect) && controls.All(c => panelRect.Encloses(c.GetGlobalRect())), "all controls inside dialog and viewport");
         Require(!controls.Any(c => controls.Any(d => c != d && c.GetGlobalRect().Intersects(d.GetGlobalRect()))), "control rectangles do not overlap");
         void Press(string text) => Nodes(Tree.Root).OfType<Button>().Single(b => b.Text == text).EmitSignal(BaseButton.SignalName.Pressed);
-        void Click(Button button)
-        {
-            var center = button.GetGlobalRect().GetCenter();
-            using var move = new InputEventMouseMotion { Position = center, GlobalPosition = center };
-            Tree.Root.PushInput(move, true);
-            foreach (bool down in new[] { true, false })
-            {
-                using var mouse = new InputEventMouseButton { ButtonIndex = MouseButton.Left, Position = center, GlobalPosition = center, Pressed = down };
-                Tree.Root.PushInput(mouse, true);
-            }
-        }
         Click(five);
         await Frames(3);
         int a = Ticks.Count, f = Ticks.Fires;
@@ -246,16 +275,6 @@ public partial class Test : Node
         GD.Print("100x ticks=", Ticks.Count - a);
         Require(Ticks.Count - a > 300 && Ticks.Count - a <= 6000, "100× accelerates inside time budget");
 
-        void TapHotkey(Key key)
-        {
-            foreach (bool down in new[] { true, false })
-            {
-                using var ev = new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = down };
-                Input.ParseInputEvent(ev);
-                Input.FlushBufferedEvents();
-                Static(typeof(Hotkeys), "OnFrame", Tree);
-            }
-        }
         TapHotkey(Key.F9);
         a = Ticks.Count;
         await Frames(15);
@@ -296,7 +315,7 @@ public partial class Test : Node
         Require(Ticks.Count - baseline == 10, "5ms overload protection limits extra work");
         win.Press();
         await Frames(3);
-        var badge = Nodes(Tree.Root).OfType<Label>().Single(b => b.Text.Contains("已限速"));
+        var badge = Nodes(Tree.Root).OfType<Label>().Single(b => b.IsVisibleInTree() && b.Text.Contains("已限速"));
         Require(badge.IsVisibleInTree() && Tree.Root.GetVisibleRect().Encloses(badge.GetGlobalRect()), "speed badge visible after closing window");
         TapHotkey(Key.F9);
         await Frames(2);
@@ -329,17 +348,10 @@ public partial class Test : Node
         await Frames(5);
         Require(Ticks.Count - a == 5, "offline flag prevents extra ticks even if driver bound");
 
-        Button Named(string name) => Nodes(Tree.Root).OfType<Button>().Single(b => b.Name == name);
         async Task OpenPanel()
         {
             if (!five.IsVisibleInTree()) win.Press();
             await Frames(3);
-        }
-        async Task CheckOffline(double expectedHours, string description, double elapsedHours = 1)
-        {
-            var counter = BeginOffline(elapsedHours);
-            Require(counter.GetProgress() == (0, expectedHours * Hour), description);
-            await EndOffline();
         }
         OpenCharacter(FirstSlot);
         await Frames(4);
@@ -424,5 +436,154 @@ public partial class Test : Node
         OpenCharacter(FirstSlot);
         await Frames(5);
         Require(Ticks.Count == 5, "F9 persists the 1× selection in the first profile");
+        await CheckIndependentRates(slider, OpenPanel);
+    }
+
+    async Task CheckIndependentRates(HSlider slider, Func<Task> openPanel)
+    {
+        // Click only after layout has settled. Offline transitions rebind the
+        // driver, so open the panel again before the next set of edits.
+        async Task Choose(string nameOrText)
+        {
+            var button = Nodes(Tree.Root).OfType<Button>()
+                .Single(b => b.Name == nameOrText || b.Text == nameOrText);
+            if (!button.IsVisibleInTree() || button.Disabled)
+                throw new Exception($"Cannot click {nameOrText}");
+            Click(button);
+            await Frames(3);
+        }
+        async Task Page(string name, int rate)
+        {
+            await Choose(name);
+            Require(slider.Value == rate, $"{name} displays {rate}×");
+        }
+        async Task Online(bool combat, int rate)
+        {
+            SetCombat(combat);
+            await Frames(3);
+            int start = Ticks.Count;
+            await Frames(10);
+            Require(Ticks.Count - start == 10 * rate, $"online combat={combat} runs at {rate}×");
+        }
+
+        // A real 1.1 settings shape has no individual multiplier fields.
+        Directory.CreateDirectory(SettingsDir!);
+        var profile = Path.Combine(SettingsDir!, $"{LegacySlot:N}.json");
+        File.WriteAllText(profile, """{"Speed":3,"Offline":true,"Combat":true,"Uncapped":true}""");
+        OpenCharacter(LegacySlot);
+        await Frames(4);
+        await openPanel();
+        Require(slider.Value == 3 && Named("OfflineToggle").ButtonPressed &&
+            Named("CombatToggle").ButtonPressed && Named("UncapToggle").ButtonPressed,
+            "1.1 profiles preserve their speed and switches");
+        await Online(false, 3);
+        await Online(true, 3);
+        await CheckOffline(3, "legacy combat follows the original rate offline");
+        SetCombat(false);
+        await CheckOffline(3, "legacy non-combat follows the original rate offline");
+
+        await openPanel();
+        await Page("OfflineTab", 3);
+        Click(slider);
+        await Frames(3);
+        Require(slider.Value > 3, "mouse can change the offline slider");
+        await Choose("5×");
+        await Online(true, 3);
+        await CheckOffline(5, "without a combat override, offline combat follows offline");
+        await openPanel();
+        await Page("CombatTab", 3);
+        await Choose("10×");
+        await Choose("−");
+        await Online(false, 3);
+        await Online(true, 9);
+        await CheckOffline(9, "an independent combat rate takes priority over the offline rate");
+
+        await openPanel();
+        await Page("OfflineCombatTab", 9);
+        await Choose("20×");
+        await Choose("+");
+        await Page("OnlineTab", 3);
+        await Choose("1×");
+        await Online(false, 1);
+        await Online(true, 9);
+        await CheckOffline(21, "an independent offline combat rate overrides both parent rates");
+        SetCombat(false);
+        await CheckOffline(5, "offline non-combat retains its independent rate");
+
+        // Recreate the character and make all four rate checks on restored state.
+        OpenCharacter(FirstSlot);
+        await Frames(4);
+        OpenCharacter(LegacySlot);
+        await Frames(4);
+        await openPanel();
+        Require(slider.Value == 1, "rebind selects the online page");
+        await Page("OfflineTab", 5);
+        await Page("CombatTab", 9);
+        await Page("OfflineCombatTab", 21);
+        await Online(false, 1);
+        await Online(true, 9);
+        int beforeSwitch = Ticks.Count;
+        Ticks.NextTick = () => SetCombat(false);
+        await Frames(1);
+        Require(Ticks.Count - beforeSwitch == 2,
+            "ending combat during an extra tick cancels the remaining extras in that frame");
+        SetCombat(true);
+        await CheckOffline(21, "offline combat remains independent after reload");
+        await openPanel();
+        await Choose("CombatToggle");
+        await Online(true, 1);
+        await CheckOffline(1, "combat switch overrides the offline combat rate");
+        await openPanel();
+        await Choose("CombatToggle");
+        await Choose("OfflineToggle");
+        await Online(true, 9);
+        await CheckOffline(1, "offline switch overrides the offline combat rate");
+        SetCombat(false);
+        await CheckOffline(1, "offline switch overrides the independent offline rate");
+
+        await openPanel();
+        await Choose("OfflineToggle");
+        await Page("OfflineCombatTab", 21);
+        await Choose("FollowButton");
+        SetCombat(true);
+        await CheckOffline(9, "relinking offline combat resumes the independent combat rate");
+        await openPanel();
+        await Page("CombatTab", 9);
+        await Choose("FollowButton");
+        await Online(true, 1);
+        await CheckOffline(5, "relinking combat restores the offline fallback");
+        await openPanel();
+        await Page("OfflineTab", 5);
+        await Choose("FollowButton");
+        await Page("OnlineTab", 1);
+        await Choose("2×");
+        await Online(true, 2);
+        await CheckOffline(2, "all following rates update when online speed changes");
+
+        await openPanel();
+        await Page("OfflineTab", 2);
+        await Choose("5×");
+        await Page("CombatTab", 2);
+        await Choose("10×");
+        await Page("OfflineCombatTab", 10);
+        await Choose("20×");
+        TapHotkey(Key.F9);
+        await Frames(4);
+        using var json = JsonDocument.Parse(File.ReadAllText(profile));
+        var settings = json.RootElement;
+        Require(settings.GetProperty("Speed").GetInt32() == 1 &&
+            new[] { "OfflineSpeed", "CombatSpeed", "OfflineCombatSpeed" }
+                .All(key => !settings.TryGetProperty(key, out var value) || value.ValueKind == JsonValueKind.Null),
+            "F9 persists 1× and removes all three overrides");
+        OpenCharacter(LegacySlot);
+        await Frames(4);
+        await openPanel();
+        Require(Named("OfflineToggle").ButtonPressed && Named("CombatToggle").ButtonPressed &&
+            Named("UncapToggle").ButtonPressed, "F9 preserves all switches");
+        await Choose("3×");
+        await Online(true, 3);
+        await CheckOffline(3, "combat follows again after F9 and reload");
+        SetCombat(false);
+        await CheckOffline(3, "offline follows again after F9 and reload");
     }
 }

@@ -16,7 +16,7 @@ public sealed class SpeedMod : IMod
     private Func<Game?> _current = null!;
     private SpeedPanel? _panel;
     private bool _stopped;
-    private bool _limited, _blocked;
+    private bool _limited, _fighting;
     private ulong _limitedUntil;
 
     // Read the actual driver binding. During offline catch-up it can be null even
@@ -32,7 +32,7 @@ public sealed class SpeedMod : IMod
         _offline = new OfflineSpeed(ctx, store, _session);
         _current = Current;
         _toggle = ctx.AddWindow("游戏倍速", Toggle, Key.F10);
-        _reset = ctx.AddWindow("恢复 1×", () => Select(_session.Settings with { Speed = 1 }), Key.F9);
+        _reset = ctx.AddWindow("恢复 1×", () => Select(_session.Settings.ResetRates()), Key.F9);
         _toggle.Changed += Refresh;
         _reset.Changed += Refresh;
         ctx.Tree.PhysicsFrame += Step;
@@ -59,27 +59,26 @@ public sealed class SpeedMod : IMod
                 || !_driver.IsInsideTree()))
                 _driver = GameAccess.FindNode<GameDriver>();
 
-            if (_session.Bind(Current()))
+            bool changed = _session.Bind(Current());
+            bool fighting = _session.Fighting;
+            if (changed)
             {
-                if (_session.Settings.Speed > 1) EnsurePanel();
-                _panel?.Hide();
+                if (_session.Settings.Speed > 1 || _session.Settings.Effective(Rate.Combat) > 1)
+                    EnsurePanel();
+                _panel?.CharacterChanged();
+            }
+            if (changed || fighting != _fighting)
+            {
+                _fighting = fighting;
                 _limited = false;
                 _limitedUntil = 0;
-                _blocked = _session.CombatBlocked;
                 Refresh();
             }
-            if (_session.Settings.Speed == 1) return;
-            if (_blocked != _session.CombatBlocked)
-            {
-                _blocked = !_blocked;
-                _limited = false;
-                _limitedUntil = 0;
-                Refresh();
-            }
-            if (_blocked) return;
-            int extra = _session.Advance(_current);
+            if (!_session.Active) return;
+            bool overBudget = _session.Advance(_current, fighting);
+            if (!overBudget && !_limited) return;
             ulong now = Time.GetTicksMsec();
-            if (extra < _session.Settings.Speed - 1) _limitedUntil = now + 1200;
+            if (overBudget) _limitedUntil = now + 1200;
             bool limited = now < _limitedUntil;
             if (_limited != limited)
             {
@@ -109,7 +108,7 @@ public sealed class SpeedMod : IMod
         try
         {
             _session.Select(settings);
-            _blocked = _session.CombatBlocked;
+            _fighting = _session.Fighting;
             _limited = false;
             _limitedUntil = 0;
             Refresh();
@@ -117,7 +116,7 @@ public sealed class SpeedMod : IMod
         catch (Exception e) { Stop(e); }
     }
 
-    private void Refresh() => _panel?.Update(_session.Settings, _limited, _blocked, _session.Saved,
+    private void Refresh() => _panel?.Update(_session.Settings, _limited, _fighting, _session.Saved,
         _toggle.KeyLabel, _reset.KeyLabel);
 
     private void Stop(Exception e)

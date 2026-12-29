@@ -15,7 +15,7 @@ internal sealed class SpeedSession(SettingsStore store)
     public SpeedSettings Settings { get; private set; } = new();
     public bool Saved { get; private set; } = true;
     public bool Active => Character != null;
-    public bool CombatBlocked => Character is { } g && !Settings.Combat && InCombat(g);
+    public bool Fighting => Character is { } g && InCombat(g);
 
     public static bool InCombat(Game game)
     {
@@ -38,23 +38,26 @@ internal sealed class SpeedSession(SettingsStore store)
 
     public void Select(SpeedSettings settings)
     {
-        if (!Active) return;
-        Settings = settings with { Speed = Math.Clamp(settings.Speed, 1, Max) };
+        if (!Active || !settings.Valid()) return;
+        Settings = settings;
         Saved = store.Write(_id, Settings);
     }
 
     // GameDriver supplies the remaining one tick. No engine or clock settings are changed.
-    public int Advance(Func<Game?> current)
+    public bool Advance(Func<Game?> current, bool fighting)
     {
-        if (Character is not { } game || Settings.Speed == 1) return 0;
+        if (Character is not { } game) return false;
+        int target = Settings.Effective(fighting ? Rate.Combat : Rate.Online);
+        if (target == 1) return false;
         long start = Stopwatch.GetTimestamp();
-        int extra = 0;
-        while (extra < Settings.Speed - 1 && ReferenceEquals(current(), game) && !CombatBlocked)
+        for (int i = 1; i < target; i++)
         {
-            if (extra > 0 && Stopwatch.GetTimestamp() - start >= Budget) break;
+            // A tick can start or end combat. Never carry the previous rate
+            // into a different activity, even for the rest of this frame.
+            if (!ReferenceEquals(current(), game) || InCombat(game) != fighting) return false;
+            if (i > 1 && Stopwatch.GetTimestamp() - start >= Budget) return true;
             game.PropagateTick();
-            extra++;
         }
-        return extra;
+        return false;
     }
 }
